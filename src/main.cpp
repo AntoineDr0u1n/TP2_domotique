@@ -58,7 +58,11 @@ void loop() {
 
 float ObtenirTemperature() {
   int valeur = analogRead(PIN_TEMPERATURE);
-  valeur = constrain(valeur, 1, 1022);
+
+  if(valeur > 1022 || valeur < 1){
+      return TEMPERATURE_INVALIDE;
+  }
+
   double voltage = valeur * 3.3 / 1023.0;
   double resistance = R_FIXE * voltage / (3.3 - voltage);
   double temperatureKelvin = 1 / (1 / T_NOMINALE_K + log(resistance / R_NOMINALE) / COEF_BETA);
