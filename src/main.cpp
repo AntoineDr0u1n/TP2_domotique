@@ -11,16 +11,33 @@ const float COEF_BETA     = 3977.0;
 
 const unsigned long INTERVALLE_AFFICHAGE = 1000;
 const unsigned long INTERVALLE_LECTURE = 100;
+const unsigned long PERIODE_CHAUFFAGE = 1000;
+
+const float SEUIL = 25.f;
+const float TEMPERATURE_INVALIDE = SEUIL + 100.f;
 
 
+
+unsigned long debutChauffage = 0;
 unsigned long derLecture = millis();
 unsigned long derAffichage = millis();
 
+
+
 std::vector<float> temperaturesBrutes;
+int pourcentage = 25;
+
+float temperature = TEMPERATURE_INVALIDE;
 
 
-float lireTemperature();
-void lectureTemperature();
+float ObtenirTemperature();
+float moyenneTemperature();
+void lectureTemperatures();
+void afficherTemperature();
+
+
+void faireChauffer();
+
 
 
 double getAverage(const std::vector<float>& v);
@@ -28,21 +45,18 @@ double getAverage(const std::vector<float>& v);
 
 void setup() {
   Serial.begin(115200);
+  pinMode(LED_BUILTIN, OUTPUT);
 }
 
 void loop() {
-  lectureTemperature();
-
-  if(millis() - derAffichage >= INTERVALLE_AFFICHAGE){
-    float temperature = getAverage(temperaturesBrutes);
-    Serial.println(temperature, 2);
-    derAffichage = millis();
-    temperaturesBrutes.clear();
-  }
+  lectureTemperatures();
+  afficherTemperature();
+  faireChauffer();
+  
   
 }
 
-float lireTemperature() {
+float ObtenirTemperature() {
   int valeur = analogRead(PIN_TEMPERATURE);
   valeur = constrain(valeur, 1, 1022);
   double voltage = valeur * 3.3 / 1023.0;
@@ -52,34 +66,52 @@ float lireTemperature() {
   return temperatureCelcius;
 }
 
-void lectureTemperature()
+
+void lectureTemperatures()
 {
   if(millis() - derLecture >= INTERVALLE_LECTURE){
-    float temperatureCelcius = lireTemperature();
+    float temperatureCelcius = ObtenirTemperature();
     temperaturesBrutes.push_back(temperatureCelcius);
     derLecture = millis();
   }
 }
 
+float moyenneTemperature()
+{
+  temperature = getAverage(temperaturesBrutes);
+  return temperature;
+}
 
 
+void afficherTemperature()
+{
+  if(millis() - derAffichage >= INTERVALLE_AFFICHAGE){
+    Serial.println(moyenneTemperature(), 2);
+    derAffichage = millis();
+    temperaturesBrutes.clear();
+  }
+}
 
+void faireChauffer()
+{
+  unsigned long ecoule = millis() - debutChauffage;
+  if (ecoule >= PERIODE_CHAUFFAGE) {
+    debutChauffage = millis();
+    ecoule = 0;
+  }
 
+  unsigned long dureeAllumee = PERIODE_CHAUFFAGE * pourcentage / 100;
 
-
-
-
-
-
-
-
-
-
-
-
+  if (ecoule < dureeAllumee && temperature <= SEUIL) {
+    digitalWrite(LED_BUILTIN, LOW);   // allumé
+  } 
+  else {
+    digitalWrite(LED_BUILTIN, HIGH);  // éteinte
+  }
+}
 
 double getAverage(const std::vector<float>& v) {
-    if (v.empty()) return 0.0;
+    if (v.empty()) return TEMPERATURE_INVALIDE;
     double sum = 0.0;
     for (const auto& val : v) {
         sum += val;
