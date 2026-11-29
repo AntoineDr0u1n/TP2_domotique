@@ -2,6 +2,7 @@
 #include <vector>
 
 const int PIN_TEMPERATURE = A0;
+const int PIN_RELAIS = D1;
 
 
 const float R_FIXE        = 10000.0;
@@ -46,6 +47,11 @@ double getAverage(const std::vector<float>& v);
 void setup() {
   Serial.begin(115200);
   pinMode(LED_BUILTIN, OUTPUT);
+  pinMode(PIN_RELAIS, OUTPUT);
+
+    digitalWrite(PIN_RELAIS, LOW); 
+
+
 }
 
 void loop() {
@@ -107,10 +113,12 @@ void faireChauffer()
   unsigned long dureeAllumee = PERIODE_CHAUFFAGE * pourcentage / 100;
 
   if (ecoule < dureeAllumee && temperature <= SEUIL) {
-    digitalWrite(LED_BUILTIN, LOW);   // allumé
+    digitalWrite(PIN_RELAIS, HIGH);   // allumé
+    digitalWrite(LED_BUILTIN, LOW); // del allumé
   } 
   else {
-    digitalWrite(LED_BUILTIN, HIGH);  // éteinte
+    digitalWrite(PIN_RELAIS, LOW);  // éteinte
+    digitalWrite(LED_BUILTIN, HIGH); // del éteinte
   }
 }
 
