@@ -2,6 +2,7 @@
 #include <vector>
 #include <ESP8266WiFi.h>
 #include <ESP8266WebServer.h>
+#include <PID_v1.h>
 
 ESP8266WebServer httpd(80);
 
@@ -65,8 +66,12 @@ const unsigned long INTERVALLE_AFFICHAGE = 1000;
 const unsigned long INTERVALLE_LECTURE = 100;
 const unsigned long PERIODE_CHAUFFAGE = 1000;
 
-const float SEUIL = 25.f;
+const float SEUIL = 46.f;
 const float TEMPERATURE_INVALIDE = SEUIL + 100.f;
+
+const double SORTIE_MAX = 500;
+const double SORTIE_DEPART = 350;
+const double ZONE_PID = 5;
 
 
 unsigned long debutChauffage = 0;
@@ -75,17 +80,26 @@ unsigned long derAffichage = millis();
 
 
 std::vector<float> temperaturesBrutes;
-int pourcentage = 25;
+std::vector<float> historique;
+int pourcentage = 0;
 
 float temperature = TEMPERATURE_INVALIDE;
 bool chauffageActif = true;
 float min2 =0, max2= 0, min5 = 0, max5 = 0;
+unsigned long secondesDansPlage = 0;
 String duree = "00:00:00";
+
+double d_temperature, tempActif, temperatureCible = 43;
+double Kp = 40, Ki = 0.3, Kd = 0;
+PID regulateur(&d_temperature, &tempActif, &temperatureCible, Kp, Ki, Kd, DIRECT);
 
 float ObtenirTemperature();
 float moyenneTemperature();
 void lectureTemperatures();
 void afficherTemperature();
+void mettreAJourStats();
+void calculerMinMax(size_t n, float &mn, float &mx);
+void calculerPID();
 
 void faireChauffer();
 
@@ -121,10 +135,77 @@ float moyenneTemperature()
   return temperature;
 }
 
+void calculerMinMax(size_t n, float &mn, float &mx)
+{
+  if (historique.empty()) {
+    mn = 0;
+    mx = 0;
+    return;
+  }
+  size_t debut = historique.size() > n ? historique.size() - n : 0;
+  mn = historique[debut];
+  mx = historique[debut];
+  for (size_t i = debut; i < historique.size(); i++) {
+    if (historique[i] < mn) mn = historique[i];
+    if (historique[i] > mx) mx = historique[i];
+  }
+}
+
+void mettreAJourStats()
+{
+  if (temperature < TEMPERATURE_INVALIDE) {
+    historique.push_back(temperature);
+    if (historique.size() > 300) historique.erase(historique.begin());
+  }
+  calculerMinMax(120, min2, max2);
+  calculerMinMax(300, min5, max5);
+
+  if (temperature >= 41 && temperature <= 45) {
+    secondesDansPlage++;
+  } else {
+    secondesDansPlage = 0;
+  }
+
+  char buf[16];
+  snprintf(buf, sizeof(buf), "%02lu:%02lu:%02lu",
+           secondesDansPlage / 3600,
+           (secondesDansPlage / 60) % 60,
+           secondesDansPlage % 60);
+  duree = String(buf);
+}
+
+void calculerPID()
+{
+  if (!chauffageActif || temperature > SEUIL) {
+    regulateur.SetMode(MANUAL);
+    tempActif = 0;
+    return;
+  }
+
+  d_temperature = temperature;
+
+  if (temperatureCible - d_temperature > ZONE_PID) {
+    regulateur.SetMode(MANUAL);
+    tempActif = SORTIE_MAX;
+  } else {
+    if (regulateur.GetMode() == MANUAL) {
+      tempActif = SORTIE_DEPART;
+      regulateur.SetMode(AUTOMATIC);
+    }
+    regulateur.Compute();
+  }
+}
+
 void afficherTemperature()
 {
   if(millis() - derAffichage >= INTERVALLE_AFFICHAGE){
-    Serial.println(moyenneTemperature(), 2);
+    moyenneTemperature();
+    mettreAJourStats();
+    calculerPID();
+    pourcentage = tempActif * 100 / PERIODE_CHAUFFAGE;
+    Serial.print(temperature, 2);
+    Serial.print("\t\t");
+    Serial.println(pourcentage);
     derAffichage = millis();
     temperaturesBrutes.clear();
   }
@@ -138,12 +219,12 @@ void faireChauffer()
     ecoule = 0;
   }
 
-  unsigned long dureeAllumee = PERIODE_CHAUFFAGE * pourcentage / 100;
+  unsigned long dureeAllumee = tempActif;
 
   if (ecoule < dureeAllumee && temperature <= SEUIL && chauffageActif) {
     digitalWrite(PIN_RELAIS, HIGH);   // allumé
     digitalWrite(LED_BUILTIN, LOW); // del allumé
-  } 
+  }
   else {
     digitalWrite(PIN_RELAIS, LOW);  // éteinte
     digitalWrite(LED_BUILTIN, HIGH); // del éteinte
@@ -192,7 +273,11 @@ void setup() {
   pinMode(LED_BUILTIN, OUTPUT);
   pinMode(PIN_RELAIS, OUTPUT);
 
-  digitalWrite(PIN_RELAIS, LOW); 
+  digitalWrite(PIN_RELAIS, LOW);
+
+  regulateur.SetOutputLimits(0, SORTIE_MAX);
+  regulateur.SetSampleTime(900);
+  regulateur.SetMode(MANUAL);
 
   WiFi.softAP("yanis", "12345678");
   Serial.println(WiFi.softAPIP());
@@ -210,7 +295,6 @@ void loop() {
   lectureTemperatures();
   afficherTemperature();
   faireChauffer();
-  
+
   httpd.handleClient();
 }
-
