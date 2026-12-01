@@ -223,11 +223,11 @@ void faireChauffer()
 
   if (ecoule < dureeAllumee && temperature <= SEUIL && chauffageActif) {
     digitalWrite(PIN_RELAIS, HIGH);   // allumé
-    digitalWrite(LED_BUILTIN, LOW); // del allumé
+    //digitalWrite(LED_BUILTIN, LOW); // del allumé
   }
   else {
     digitalWrite(PIN_RELAIS, LOW);  // éteinte
-    digitalWrite(LED_BUILTIN, HIGH); // del éteinte
+    //digitalWrite(LED_BUILTIN, HIGH); // del éteinte
   }
 }
 
@@ -270,7 +270,7 @@ void handleDonnees(){
 
 void setup() {
   Serial.begin(115200);
-  pinMode(LED_BUILTIN, OUTPUT);
+  //pinMode(LED_BUILTIN, OUTPUT);
   pinMode(PIN_RELAIS, OUTPUT);
 
   digitalWrite(PIN_RELAIS, LOW);
