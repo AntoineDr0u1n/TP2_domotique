@@ -2,9 +2,15 @@
 #include <vector>
 #include <ESP8266WiFi.h>
 #include <ESP8266WebServer.h>
+#include <ESP8266WiFiMulti.h>
+#include <PubSubClient.h>
 #include <PID_v1.h>
 
 ESP8266WebServer httpd(80);
+ESP8266WiFiMulti wifiMulti;
+
+WiFiClient espClient;
+PubSubClient mqtt(espClient);
 
 const char PAGE[] PROGMEM = R"rawliteral(
 <!DOCTYPE html>
@@ -54,6 +60,10 @@ const char PAGE[] PROGMEM = R"rawliteral(
 </html>
 )rawliteral";
 
+const char* MQTT_SERVEUR = "172.16.0.83";
+const int MQTT_PORT = 1883;
+
+
 const int PIN_TEMPERATURE = A0;
 const int PIN_RELAIS = D1;
 
@@ -77,6 +87,8 @@ const double ZONE_PID = 5;
 unsigned long debutChauffage = 0;
 unsigned long derLecture = millis();
 unsigned long derAffichage = millis();
+
+unsigned long derTentativemqtt;
 
 
 std::vector<float> temperaturesBrutes;
@@ -206,6 +218,9 @@ void afficherTemperature()
     Serial.print(temperature, 2);
     Serial.print("\t\t");
     Serial.println(pourcentage);
+    if (mqtt.connected()) {
+      mqtt.publish("yogourt/temp", String(temperature, 2).c_str());
+    }
     derAffichage = millis();
     temperaturesBrutes.clear();
   }
@@ -268,6 +283,55 @@ void handleDonnees(){
   httpd.send(200, "application/json" , json);
 }
 
+void connecterMqtt(){
+
+  if (mqtt.connected())
+  {
+    return;
+  }
+  
+  if (millis() - derTentativemqtt < 5000)
+  {
+    return;
+  }
+
+  derTentativemqtt = millis();
+
+  Serial.print("Connection Mqtt...");
+
+  if (mqtt.connect("yogId", "pi", "pi")) 
+  {
+    Serial.println("OK");
+    mqtt.subscribe("yogourt/control");
+  } 
+  else 
+  {
+    Serial.print("echec, code: ");
+    Serial.println(mqtt.state());
+  }
+  
+}
+
+void recevoirMessage(char* topic, byte* payload, unsigned int lenght){
+
+  String message = "";
+  for (unsigned int i = 0; i < lenght; i++)
+  {
+    message += (char)payload[i];
+
+  }
+
+  Serial.print("Message recu: ");
+  Serial.println(message);
+
+  if (message == "off")
+    chauffageActif = false;
+  else if (message == "on")
+    chauffageActif = true;
+  
+  
+}
+
 void setup() {
   Serial.begin(115200);
   //pinMode(LED_BUILTIN, OUTPUT);
@@ -279,9 +343,31 @@ void setup() {
   regulateur.SetSampleTime(900);
   regulateur.SetMode(MANUAL);
 
-  WiFi.softAP("yanis", "12345678");
-  Serial.println(WiFi.softAPIP());
+    // WiFi.softAP("yanis", "12345678");
+  // Serial.println(WiFi.softAPIP());
 
+  WiFi.mode(WIFI_STA);
+  wifiMulti.addAP("DepTI2344", "2021depTI");
+
+  Serial.println();
+  Serial.println("Connexion");
+  while (wifiMulti.run() != WL_CONNECTED)
+  {
+    delay(500);
+    Serial.print("-");
+  }
+
+  Serial.println();
+  Serial.print("SSID: ");
+  Serial.print(WiFi.SSID());
+  Serial.print(" IP: ");
+  Serial.println(WiFi.localIP());
+
+
+  mqtt.setServer(MQTT_SERVEUR, MQTT_PORT);
+  mqtt.setCallback(recevoirMessage);
+  
+  
   //serveur web
   httpd.on("/", HandlePage);
   httpd.on("/donnees", handleDonnees);
@@ -297,4 +383,7 @@ void loop() {
   faireChauffer();
 
   httpd.handleClient();
+
+  connecterMqtt();
+  mqtt.loop();
 }
